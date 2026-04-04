@@ -54,9 +54,11 @@ Under **OAuth & Permissions → Scopes → Bot Token Scopes**, add:
 | Scope | Why |
 |---|---|
 | `chat:write` | Post messages to channels and threads |
-| `im:write` | Send DMs to users |
+| `im:write` | Send DMs to users (idle reminders, assignment reminders) |
 | `commands` | Register and respond to slash commands |
-| `im:history` | Read DM replies (for mute commands) |
+| `channels:history` | Read messages in public channels (for mute commands in the PR channel) |
+| `channels:read` | Resolve channel name → ID on startup (only needed if `channel` is set as `#name` rather than a raw ID) |
+| `im:history` | Read DMs so the bot can respond to misdirected mute attempts |
 | `im:read` | List DMs (needed alongside `im:history`) |
 
 #### Install the app
@@ -82,7 +84,8 @@ Under **Event Subscriptions**, enable events and subscribe to these **Bot Events
 
 | Event | Why |
 |---|---|
-| `message.im` | Receive DM replies for mute commands |
+| `message.channels` | Receive messages in the PR channel (for mute commands in-channel or in a PR thread) |
+| `message.im` | Receive DMs so the bot can redirect misdirected mute attempts |
 
 #### Slash Commands
 
@@ -247,14 +250,21 @@ docker run -d \
 
 ## Muting reminders
 
-When you receive an idle reminder DM, reply to it with:
+Mutes are issued publicly — not via DM. If you try to mute via DM the bot will redirect you.
+
+| Where you send the mute | Effect |
+|---|---|
+| Reply in a PR thread | Pauses reminders for that specific PR |
+| Message in `#pr-reviews` (no thread) | Pauses all your PR reminders across every open PR you're responsible for |
 
 ```
 mute 4 hours
 mute 1 day
 ```
 
-The bot will acknowledge and pause reminders until the mute expires (rounded forward to the next work-hours start). Mutes reset automatically when the PR's responsible party changes.
+The bot acknowledges in the same thread or channel. The mute expiry is rounded forward to the next work-hours start, so "mute 4 hours" at 4pm on a Friday means Monday morning.
+
+Mutes reset automatically when the PR's responsible party changes (e.g. after a re-review request).
 
 ---
 

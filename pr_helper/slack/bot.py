@@ -29,54 +29,57 @@ def create_bolt_app(config: AppConfig, db_conn_fn, messenger, scheduler) -> App:
         signing_secret=None,  # We use app_token for Socket Mode or verify in Flask
     )
 
-    # Register /pr-status command
     from pr_helper.slack.commands import register_commands
     register_commands(app, config, db_conn_fn, messenger)
 
-    # Register DM message handler for mute commands
     @app.event("message")
-    def handle_dm_message(event, say, client):
-        # Only handle DMs (channel type = "im")
-        if event.get("channel_type") != "im":
-            return
+    def handle_message(event, client):
+        channel_type = event.get("channel_type")
         text = event.get("text", "")
+        user_id = event.get("user")
+        thread_ts = event.get("thread_ts")
+        channel = event.get("channel", "")
+
+        if not user_id or not text:
+            return
+
         match = _MUTE_RE.search(text)
+
+        if channel_type == "im":
+            # DMs are not supported for mute commands — redirect the user.
+            if match:
+                channel_name = config.slack.channel
+                try:
+                    client.chat_postMessage(
+                        channel=user_id,
+                        text=(
+                            f"Mutes need to be issued in the PR thread or in {channel_name}. "
+                            "DMs aren't monitored for commands."
+                        ),
+                    )
+                except Exception:
+                    logger.exception("Failed to send mute redirect DM to %s", user_id)
+            return
+
+        # Only process messages in the configured PR channel.
+        pr_channel = _resolve_channel_id(config.slack.channel, client)
+        if channel != pr_channel:
+            return
+
         if not match:
             return
 
         amount = int(match.group(1))
         unit = match.group(2).lower().rstrip("s")  # "hour" or "day"
 
-        user_id = event.get("user")
-        if not user_id:
-            return
-
         conn = db_conn_fn()
-
-        # Find PRs where this user is the responsible party
-        # We need to look up their github login first
         slack_row = conn.execute(
             "SELECT github_login FROM github_slack_map WHERE slack_user_id = ?",
             (user_id,),
         ).fetchone()
         if not slack_row:
             return
-
         github_login = slack_row["github_login"]
-
-        # Find the most recently active PR they're responsible for
-        pr = conn.execute(
-            """
-            SELECT * FROM prs
-            WHERE responsible_party = ? AND state = 'open'
-            ORDER BY responsible_since DESC
-            LIMIT 1
-            """,
-            (github_login,),
-        ).fetchone()
-
-        if not pr:
-            return
 
         now = datetime.now(timezone.utc)
         if unit == "hour":
@@ -85,32 +88,98 @@ def create_bolt_app(config: AppConfig, db_conn_fn, messenger, scheduler) -> App:
             delta = timedelta(days=amount)
 
         muted_until = now + delta
-        # Round forward to next work start if muted_until is outside work hours
         if not _is_work_time(muted_until, config):
             muted_until = next_work_start(config.work_hours, after=muted_until)
 
-        queries.update_pr(conn, pr["id"], muted_until=muted_until.isoformat())
+        resume_local = muted_until.astimezone(config.work_hours.tz)
+        resume_str = resume_local.strftime("%A %-I:%M%p").replace(":00", "")
 
-        # Reschedule idle reminder
-        job_id = f"idle_reminder_{pr['id']}"
+        if thread_ts:
+            # Mute for the specific PR whose thread this is.
+            pr = conn.execute(
+                "SELECT * FROM prs WHERE slack_thread_ts = ? AND state = 'open'",
+                (thread_ts,),
+            ).fetchone()
+            if not pr:
+                return
+
+            _apply_mute(conn, pr["id"], muted_until, scheduler)
+
+            from pr_helper.slack.formatting import mute_acknowledgement
+            try:
+                client.chat_postMessage(
+                    channel=channel,
+                    thread_ts=thread_ts,
+                    text=mute_acknowledgement(pr["number"], resume_str),
+                )
+            except Exception:
+                logger.exception("Failed to post thread mute acknowledgement")
+
+        else:
+            # Channel-wide mute: affect all open PRs this user is responsible for.
+            open_prs = conn.execute(
+                "SELECT * FROM prs WHERE responsible_party = ? AND state = 'open'",
+                (github_login,),
+            ).fetchall()
+
+            if not open_prs:
+                return
+
+            for pr in open_prs:
+                _apply_mute(conn, pr["id"], muted_until, scheduler)
+
+            try:
+                client.chat_postMessage(
+                    channel=channel,
+                    text=f"Got it. All your PR reminders paused until {resume_str}.",
+                )
+            except Exception:
+                logger.exception("Failed to post channel-wide mute acknowledgement")
+
+    return app
+
+
+def _apply_mute(conn, pr_id: str, muted_until: datetime, scheduler) -> None:
+    """Persist muted_until and reschedule the idle check job."""
+    queries.update_pr(conn, pr_id, muted_until=muted_until.isoformat())
+    for job_id in (f"idle_check_{pr_id}", f"idle_reminder_{pr_id}"):
         try:
             scheduler.reschedule_job(job_id, trigger="date", run_date=muted_until)
         except Exception:
-            # Job might not exist yet; that's fine
-            pass
+            pass  # Job may not exist yet; the check_idle job reads muted_until anyway
 
-        from pr_helper.slack.formatting import mute_acknowledgement
-        resume_local = muted_until.astimezone(config.work_hours.tz)
-        resume_str = resume_local.strftime("%A %-I:%M%p").replace(":00", "")
-        try:
-            client.chat_postMessage(
-                channel=user_id,
-                text=mute_acknowledgement(pr["number"], resume_str),
-            )
-        except Exception:
-            logger.exception("Failed to send mute acknowledgement")
 
-    return app
+def _resolve_channel_id(channel_name_or_id: str, client) -> str:
+    """
+    Return the bare channel ID for a given channel name or ID.
+    e.g. "#pr-reviews" → "C012AB3CD", "C012AB3CD" → "C012AB3CD".
+    Result is cached on this function object after the first call.
+    """
+    if not hasattr(_resolve_channel_id, "_cache"):
+        _resolve_channel_id._cache = {}
+
+    key = channel_name_or_id
+    if key in _resolve_channel_id._cache:
+        return _resolve_channel_id._cache[key]
+
+    # Already an ID (Slack channel IDs start with C, G, or D)
+    if not channel_name_or_id.startswith("#"):
+        _resolve_channel_id._cache[key] = channel_name_or_id
+        return channel_name_or_id
+
+    name = channel_name_or_id.lstrip("#")
+    try:
+        resp = client.conversations_list(limit=1000)
+        for ch in resp.get("channels", []):
+            if ch["name"] == name:
+                _resolve_channel_id._cache[key] = ch["id"]
+                return ch["id"]
+    except Exception:
+        logger.exception("Failed to resolve channel name %r to ID", channel_name_or_id)
+
+    # Fall back to the raw value
+    _resolve_channel_id._cache[key] = channel_name_or_id
+    return channel_name_or_id
 
 
 def _is_work_time(dt: datetime, config: AppConfig) -> bool:

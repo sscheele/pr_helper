@@ -177,18 +177,33 @@ Reminder: PR #42 "Add torque observer" is waiting on your review. No activity fo
 
 **Muting reminders:**
 
-The responsible party can reply to any reminder DM with:
+Mutes are issued publicly — either in the PR thread or in the configured PR channel. DM mute attempts are rejected with a redirect message.
+
+| Where | Effect |
+|---|---|
+| Reply in a PR thread | Mutes reminders for that specific PR |
+| Message in the PR channel (no thread) | Mutes all reminders for the sender across all their open PRs |
+
+Syntax:
 ```
 mute 4 hours
 mute 1 day
 ```
 
-The bot acknowledges via DM and resumes reminders after the mute expires:
+The bot acknowledges in the same thread or channel and resumes reminders after the mute expires:
 ```
 Got it. Reminders for PR #42 paused until Tuesday 9:00am.
 ```
+```
+Got it. All your PR reminders paused until Tuesday 9:00am.
+```
 
-Mutes are per-PR and reset when the responsible party changes.
+If a mute command is sent via DM, the bot responds:
+```
+Mutes need to be issued in the PR thread or in #pr-reviews. DMs aren't monitored for commands.
+```
+
+Mutes are per-PR and reset when the responsible party changes. A channel-wide mute sets `muted_until` on every open PR the user is currently responsible for.
 
 ---
 
