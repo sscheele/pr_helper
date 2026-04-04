@@ -1,0 +1,28 @@
+slack:
+  bot_token: "${SLACK_BOT_TOKEN}"        # xoxb-...
+  app_token: "${SLACK_APP_TOKEN}"        # xapp-... (required for Socket Mode dev)
+  channel: "#pr-reviews"                 # Public channel for PR threads
+  socket_mode: true                      # true for dev (Socket Mode), false for prod (HTTP)
+
+github:
+  webhook_secret: "${GITHUB_WEBHOOK_SECRET}"
+  token: "${GITHUB_TOKEN}"              # PAT with repo + pull_requests scope
+  org: "your-org"                       # GitHub org or user to monitor
+  repos: ["*"]                          # Glob list of repos to watch; * = all
+
+work_hours:
+  timezone: "America/New_York"
+  start: "09:00"
+  end: "18:00"
+  days: [Mon, Tue, Wed, Thu, Fri]
+
+thresholds:
+  reviewer_assignment_grace_period_minutes: 20
+  idle_reminder_interval_hours: 2
+  idle_escalation_hours: 3
+
+# Optional: set to true to include assignment-pending time in total PR duration
+include_assignment_pending_in_total: false
+
+identity_map_path: "identity_map.json"   # path to github_login → slack_user_id mapping
+db_path: "pr_helper.db"                  # SQLite database file path
