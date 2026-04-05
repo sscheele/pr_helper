@@ -339,16 +339,16 @@ github_slack_map
 
 ## 9. GitHub ↔ Slack Identity Mapping
 
-The bot maintains a static mapping of GitHub login → Slack user ID, provided in a config file or an admin-editable JSON file at deploy time. There is no OAuth flow in v1.
+The bot maintains a mapping of GitHub login → Slack email address, provided in an admin-editable JSON file at deploy time. At startup the bot resolves each email to a Slack user ID via the `users.lookupByEmail` API and caches the result in the database. There is no OAuth flow in v1.
 
 ```json
 {
-  "sam": "U012AB3CD",
-  "alice": "U056EF7GH"
+  "sam": "sam@example.com",
+  "alice": "alice@example.com"
 }
 ```
 
-If a GitHub user is not in the map, the bot falls back to mentioning them by GitHub username in plain text (non-linking).
+If a GitHub user is not in the map, or if email resolution fails, the bot falls back to mentioning them by GitHub username in plain text (non-linking). Resolution failures are logged as warnings but do not prevent startup.
 
 ---
 

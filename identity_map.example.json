@@ -1,5 +1,5 @@
 {
-  "sam": "U012AB3CD",
-  "alice": "U056EF7GH",
-  "bob": "U089IJ0KL"
+  "sam": "sam@example.com",
+  "alice": "alice@example.com",
+  "bob": "bob@example.com"
 }

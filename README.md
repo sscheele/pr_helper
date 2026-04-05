@@ -58,6 +58,8 @@ Under **OAuth & Permissions → Scopes → Bot Token Scopes**, add:
 | `commands` | Register and respond to slash commands |
 | `channels:history` | Read messages in public channels (for mute commands in the PR channel) |
 | `channels:read` | Resolve channel name → ID on startup (only needed if `channel` is set as `#name` rather than a raw ID) |
+| `users:read` | Required base scope for user lookups |
+| `users:read.email` | Resolve Slack email addresses to user IDs at startup |
 | `im:history` | Read DMs so the bot can respond to misdirected mute attempts |
 | `im:read` | List DMs (needed alongside `im:history`) |
 
@@ -97,12 +99,9 @@ Under **Slash Commands**, create:
 
 For Socket Mode, the request URL can be any valid URL during setup — Slack won't actually call it.
 
-#### Find Slack User IDs
+#### Find the right email address
 
-To build your `identity_map.json`, you need each team member's Slack user ID (format: `U012AB3CD`). The easiest ways:
-
-- In Slack, click a user's profile → **⋮ More** → **Copy member ID**
-- Via the API: `GET https://slack.com/api/users.list` with your bot token
+The email in `identity_map.json` must match what's on the person's Slack profile (not necessarily their GitHub email). To check: in Slack, click their profile — the email shown there is the one to use.
 
 ---
 
@@ -188,15 +187,17 @@ db_path: "pr_helper.db"
 
 ### `identity_map.json`
 
-Maps GitHub logins to Slack user IDs. If a user isn't in this map, the bot falls back to mentioning them by GitHub username as plain text.
+Maps GitHub logins to Slack email addresses. At startup the bot resolves each email to a Slack user ID via `users.lookupByEmail`. If a user isn't in the map, or if their email can't be resolved, the bot falls back to mentioning them by GitHub username as plain text.
 
 ```json
 {
-  "sam": "U012AB3CD",
-  "alice": "U056EF7GH",
-  "bob": "U089IJ0KL"
+  "sam": "sam@example.com",
+  "alice": "alice@example.com",
+  "bob": "bob@example.com"
 }
 ```
+
+When someone joins the team, add one line: their GitHub username and the email address on their Slack profile.
 
 ---
 

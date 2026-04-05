@@ -30,15 +30,19 @@ def build_app(config: AppConfig):
     conn = get_db()
     run_migrations(conn)
 
-    # 2. Identity map
-    identity_map = load_identity_map(config.identity_map_path)
-    from pr_helper.db.queries import bulk_upsert_identity_map
-    bulk_upsert_identity_map(conn, identity_map)
-    logger.info("Loaded %d identity mappings", len(identity_map))
-
-    # 3. Slack client
+    # 2. Slack client (needed before identity resolution)
     from slack_sdk import WebClient
     slack_web_client = WebClient(token=config.slack.bot_token)
+
+    # 3. Identity map: resolve github_login → email → slack_user_id
+    email_map = load_identity_map(config.identity_map_path)  # {github_login: email}
+    identity_map = _resolve_emails_to_slack_ids(email_map, slack_web_client)
+    from pr_helper.db.queries import bulk_upsert_identity_map
+    bulk_upsert_identity_map(conn, identity_map)
+    logger.info(
+        "Resolved %d/%d identity mappings from email",
+        len(identity_map), len(email_map),
+    )
 
     messenger = SlackMessenger(
         client=slack_web_client,
@@ -93,3 +97,31 @@ def build_app(config: AppConfig):
 
     logger.info("PR Helper initialized successfully")
     return flask_app, scheduler, socket_handler
+
+
+def _resolve_emails_to_slack_ids(
+    email_map: dict[str, str],
+    client,
+) -> dict[str, str]:
+    """
+    Given {github_login: email}, return {github_login: slack_user_id}.
+    Entries whose email cannot be resolved are omitted with a warning.
+    """
+    from slack_sdk.errors import SlackApiError
+
+    resolved: dict[str, str] = {}
+    for github_login, email in email_map.items():
+        try:
+            resp = client.users_lookupByEmail(email=email)
+            resolved[github_login] = resp["user"]["id"]
+        except SlackApiError as e:
+            logger.warning(
+                "Could not resolve email %r for GitHub user %r: %s",
+                email, github_login, e.response.get("error", str(e)),
+            )
+        except Exception as e:
+            logger.warning(
+                "Unexpected error resolving email %r for %r: %s",
+                email, github_login, e,
+            )
+    return resolved
