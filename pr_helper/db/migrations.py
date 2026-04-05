@@ -61,4 +61,17 @@ CREATE TABLE IF NOT EXISTS queued_messages (
 def run_migrations(conn: sqlite3.Connection) -> None:
     """Create all tables if they don't exist. Idempotent."""
     conn.executescript(SCHEMA)
+    # Add columns introduced after initial schema (ALTER TABLE ignores existing columns)
+    _add_column_if_missing(conn, "prs", "pending_reviewer_count", "INTEGER")
     conn.commit()
+
+
+def _add_column_if_missing(
+    conn: sqlite3.Connection, table: str, column: str, col_type: str
+) -> None:
+    existing = {
+        row[1]
+        for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+    }
+    if column not in existing:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_type}")

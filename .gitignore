@@ -12,3 +12,7 @@ build/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# app-specific config
+config.yaml
+identity_map.json

@@ -73,6 +73,7 @@ def _handle_wrong_reviewer_count(
     messenger = ctx["messenger"]
 
     pr_lifecycle.transition(conn, event.pr_node_id, "assignment_pending")
+    queries.update_pr(conn, event.pr_node_id, pending_reviewer_count=reviewer_count)
 
     logger.info(
         "PR %s#%d entered assignment_pending (reviewer count: %d)",

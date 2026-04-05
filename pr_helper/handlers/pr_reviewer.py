@@ -90,6 +90,7 @@ def _handle_zero_reviewers(event: PREvent, ctx, conn, pr) -> None:
     scheduler = ctx["scheduler"]
     config = ctx["config"]
 
+    queries.update_pr(conn, event.pr_node_id, pending_reviewer_count=0)
     if pr["state"] != "assignment_pending":
         pr_lifecycle.transition(conn, event.pr_node_id, "assignment_pending")
         _cancel_idle_jobs(scheduler, event.pr_node_id)
@@ -103,6 +104,7 @@ def _handle_multiple_reviewers(event: PREvent, ctx, conn, pr, count: int) -> Non
     scheduler = ctx["scheduler"]
     config = ctx["config"]
 
+    queries.update_pr(conn, event.pr_node_id, pending_reviewer_count=count)
     if pr["state"] != "assignment_pending":
         pr_lifecycle.transition(conn, event.pr_node_id, "assignment_pending")
         _cancel_idle_jobs(scheduler, event.pr_node_id)

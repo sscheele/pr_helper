@@ -133,12 +133,14 @@ def assignment_pending_dm_zero(repo: str, number: int, title: str, pr_url: str) 
 
 def assignment_pending_dm_many(
     repo: str, number: int, title: str, pr_url: str,
-    reviewer_mentions: list[str],
+    reviewer_mentions: list[str] | None = None,
+    count: int | None = None,
 ) -> str:
-    count = len(reviewer_mentions)
-    reviewers_str = ", ".join(reviewer_mentions)
+    if count is None:
+        count = len(reviewer_mentions or [])
+    reviewers_str = f" ({', '.join(reviewer_mentions)})" if reviewer_mentions else ""
     return (
-        f"⚠️ *[{repo}] PR #{number}: \"{title}\"* has {count} reviewers assigned ({reviewers_str}).\n"
+        f"⚠️ *[{repo}] PR #{number}: \"{title}\"* has {count} reviewers assigned{reviewers_str}.\n"
         f"Please reduce to exactly one.\n"
         f"→ {pr_url}"
     )

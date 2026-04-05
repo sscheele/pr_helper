@@ -80,8 +80,6 @@ def job_send_assignment_reminder(pr_id: str) -> None:
 
 
 def _send_assignment_reminder_dm(pr, conn) -> None:
-    from pr_helper.db import queries as q
-    from pr_helper.services.identity import slack_mention
     from pr_helper.slack.formatting import (
         assignment_pending_dm_zero,
         assignment_pending_dm_many,
@@ -92,17 +90,11 @@ def _send_assignment_reminder_dm(pr, conn) -> None:
         logger.warning("No Slack ID for author of PR %s — skipping DM", pr["id"])
         return
 
-    # Fetch current reviewers from DB (best effort — we may not have live data here)
-    # The stored designated_reviewer_github field holds the last known reviewer
-    # but we don't track multiple pending reviewers. Use the event payload info
-    # that was saved. For simplicity, we check the designated_reviewer_github field.
-    # In a production system you'd re-fetch from GitHub API here.
-    reviewer_github = pr["designated_reviewer_github"]
-    if reviewer_github:
-        reviewer_mention = slack_mention(reviewer_github, conn, _identity_map)
+    pending_count = pr["pending_reviewer_count"] if pr["pending_reviewer_count"] is not None else 0
+    if pending_count >= 2:
         text = assignment_pending_dm_many(
             pr["repo"], pr["number"], pr["title"], _make_pr_url(pr),
-            reviewer_mentions=[reviewer_mention],
+            count=pending_count,
         )
     else:
         text = assignment_pending_dm_zero(
